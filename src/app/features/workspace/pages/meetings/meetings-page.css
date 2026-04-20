@@ -5,6 +5,7 @@
 .meetings-page {
   display: grid;
   gap: 1rem;
+  padding-bottom: 7rem;
 }
 
 .meetings-page__intro {
@@ -90,6 +91,19 @@
   color: #b91c1c;
 }
 
+.meetings-page__call-panel {
+  border: 1px solid color-mix(in srgb, var(--brand-primary, #2563eb) 26%, var(--brand-border));
+}
+
+.meetings-page__call-panel--minimized {
+  position: fixed;
+  right: 1rem;
+  bottom: 1rem;
+  width: min(360px, calc(100vw - 2rem));
+  z-index: 60;
+  box-shadow: 0 18px 45px rgba(15, 23, 42, 0.32);
+}
+
 .meetings-page__call-meta {
   display: grid;
   gap: 0.45rem;
@@ -108,6 +122,10 @@
   color: var(--brand-text-muted);
 }
 
+.meetings-page__call-meta--compact {
+  margin-bottom: 0.55rem;
+}
+
 .meetings-page__call-actions {
   display: flex;
   flex-wrap: wrap;
@@ -115,8 +133,17 @@
   margin-bottom: 0.75rem;
 }
 
-.meetings-page__incoming-card {
-  border: 1px solid color-mix(in srgb, var(--brand-primary, #2563eb) 35%, var(--brand-border));
+.meetings-page__call-actions--top {
+  margin-top: 0.25rem;
+}
+
+.meetings-page__call-actions--overlay {
+  margin-bottom: 0;
+}
+
+.meetings-page__call-actions--mini {
+  margin-top: 0.5rem;
+  margin-bottom: 0;
 }
 
 .meetings-page__invite-link {
@@ -147,6 +174,14 @@
   gap: 0.75rem;
 }
 
+.meetings-page__video-grid--minimized {
+  grid-template-columns: 1fr;
+}
+
+.meetings-page__video-grid--minimized .meetings-page__video-card--remote {
+  display: none;
+}
+
 .meetings-page__video-card {
   border: 1px solid var(--brand-border);
   border-radius: 0.8rem;
@@ -168,6 +203,10 @@
   min-height: 240px;
 }
 
+.meetings-page__video-grid--minimized .meetings-page__video-target {
+  min-height: 120px;
+}
+
 .meetings-page__video-target:empty::before {
   content: 'In attesa del video...';
   color: #94a3b8;
@@ -180,6 +219,103 @@
   background: #020617;
 }
 
+.meetings-page__overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  padding: 1.2rem;
+  background: rgba(2, 6, 23, 0.72);
+  backdrop-filter: blur(2px);
+  display: grid;
+  place-items: center;
+}
+
+.meetings-page__preview-modal,
+.meetings-page__incoming-modal {
+  width: min(980px, 100%);
+  max-height: calc(100vh - 2.4rem);
+  overflow: auto;
+  border-radius: 1rem;
+  border: 1px solid var(--brand-border);
+  padding: 1.2rem;
+  box-shadow: 0 22px 58px rgba(2, 6, 23, 0.45);
+}
+
+.meetings-page__preview-modal h3,
+.meetings-page__incoming-modal h3 {
+  margin: 0;
+  font-size: 1.15rem;
+  color: var(--brand-text);
+}
+
+.meetings-page__overlay-subtitle {
+  margin: 0.45rem 0 1rem;
+  color: var(--brand-text-muted);
+}
+
+.meetings-page__preview-stage {
+  position: relative;
+  height: min(58vh, 560px);
+  border-radius: 0.95rem;
+  overflow: hidden;
+  border: 1px solid var(--brand-border);
+  background: #020617;
+  margin-bottom: 1rem;
+}
+
+.meetings-page__preview-video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.meetings-page__preview-video--background {
+  position: absolute;
+  inset: 0;
+  transform: scale(1.12);
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+
+.meetings-page__preview-frame {
+  position: absolute;
+  inset: 0;
+}
+
+.meetings-page__preview-stage--blurred .meetings-page__preview-video--background {
+  opacity: 1;
+  filter: blur(18px) saturate(0.92);
+}
+
+.meetings-page__preview-stage--blurred .meetings-page__preview-video--main {
+  object-fit: contain;
+  background: rgba(2, 6, 23, 0.24);
+}
+
+.meetings-page__incoming-mini {
+  position: fixed;
+  left: 1rem;
+  bottom: 1rem;
+  z-index: 95;
+  width: min(360px, calc(100vw - 2rem));
+  border: 1px solid color-mix(in srgb, var(--brand-primary, #2563eb) 35%, var(--brand-border));
+  border-radius: 1rem;
+  padding: 0.95rem;
+  box-shadow: 0 18px 45px rgba(15, 23, 42, 0.32);
+}
+
+.meetings-page__incoming-mini-title {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--brand-text);
+}
+
+.meetings-page__incoming-mini-subtitle {
+  margin-top: 0.2rem;
+  font-size: 0.82rem;
+  color: var(--brand-text-muted);
+}
+
 @media (max-width: 960px) {
   .meetings-page__intro {
     flex-direction: column;
@@ -187,5 +323,20 @@
 
   .meetings-page__video-grid {
     grid-template-columns: 1fr;
+  }
+
+  .meetings-page__overlay {
+    padding: 0.6rem;
+  }
+
+  .meetings-page__preview-stage {
+    height: min(45vh, 420px);
+  }
+
+  .meetings-page__call-panel--minimized,
+  .meetings-page__incoming-mini {
+    right: 0.65rem;
+    left: 0.65rem;
+    width: auto;
   }
 }

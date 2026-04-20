@@ -25,9 +25,9 @@ import { TableModule } from 'primeng/table';
 import { AuthService } from '../../../../core/auth/auth.service';
 import { AuthStore } from '../../../../core/auth/auth.store';
 import {
+  CompanyRoom,
   CompanyGroup,
   CompanyMember,
-  CompanyRoom,
   MeetingItem,
 } from '../../../../shared/models/session.models';
 
@@ -62,6 +62,17 @@ type IncomingCallVm = {
   callerName: string;
   sharedGroupNames: string[];
   startedAtLabel: string;
+};
+
+type OutgoingCallContext = {
+  targetName: string;
+  sharedGroupIds: string[];
+  sharedGroupNames: string[];
+};
+
+type PublisherTrackSources = {
+  audioSource?: MediaStreamTrack;
+  videoSource?: MediaStreamTrack;
 };
 
 type WindowWithWebkitAudio = Window &
@@ -102,17 +113,27 @@ export class MeetingsPage implements OnDestroy {
   readonly activeCallSharedGroups = signal<string[]>([]);
   readonly remoteParticipantsCount = signal(0);
   readonly incomingCall = signal<IncomingCallVm | null>(null);
+  readonly incomingCallMinimized = signal(false);
+  readonly outgoingPreviewContext = signal<OutgoingCallContext | null>(null);
+  readonly previewBackgroundBlur = signal(false);
+  readonly callPanelMinimized = signal(false);
 
   readonly connectingCall = signal(false);
   readonly callErrorMessage = signal('');
   readonly copyMessage = signal('');
+  readonly pictureInPictureSupported = computed(() => {
+    return !!this.document.pictureInPictureEnabled;
+  });
+  readonly outgoingPreviewOpen = computed(() => !!this.outgoingPreviewContext());
 
   private openVidu: OpenVidu | null = null;
   private openViduSession: Session | null = null;
   private publisher: Publisher | null = null;
+  private previewStream: MediaStream | null = null;
   private readonly subscribedStreamIds = new Set<string>();
   private readonly dismissedIncomingMeetingMarkers = new Map<string, string>();
   private readonly incomingCallWindowMs = 20 * 60 * 1000;
+  private roomGroupIdByRoomId: Record<string, string> = {};
 
   private ringtoneIntervalId: number | null = null;
   private ringtoneAudioContext: AudioContext | null = null;
@@ -314,7 +335,7 @@ export class MeetingsPage implements OnDestroy {
           return;
         }
 
-        if (this.activeMeetingId() === meetingId || this.connectingCall()) {
+        if (this.activeMeetingId() === meetingId || this.connectingCall() || this.outgoingPreviewOpen()) {
           return;
         }
 
@@ -326,17 +347,27 @@ export class MeetingsPage implements OnDestroy {
         startWith(0),
         switchMap(() => {
           if (!this.authStore.company()) {
-            return of<MeetingItem[]>([]);
+            return of({
+              meetings: [] as MeetingItem[],
+              rooms: [] as CompanyRoom[],
+            });
           }
 
-          return this.authService.fetchCompanyMeetings().pipe(
-            map((response) => response.meetings),
-            catchError(() => of<MeetingItem[]>([])),
-          );
+          return forkJoin({
+            meetings: this.authService.fetchCompanyMeetings().pipe(
+              map((response) => response.meetings),
+              catchError(() => of<MeetingItem[]>([])),
+            ),
+            rooms: this.authService.fetchCompanyRooms().pipe(
+              map((response) => response.rooms),
+              catchError(() => of<CompanyRoom[]>([])),
+            ),
+          });
         }),
         takeUntilDestroyed(this.destroyRef),
       )
-      .subscribe((meetings) => {
+      .subscribe(({ meetings, rooms }) => {
+        this.updateRoomGroupIndex(rooms);
         this.syncIncomingCall(meetings);
       });
   }
@@ -353,6 +384,7 @@ export class MeetingsPage implements OnDestroy {
       });
     }
 
+    this.clearOutgoingPreviewState();
     this.clearIncomingCallState();
     void this.disconnectOpenViduOnly();
   }
@@ -420,26 +452,114 @@ export class MeetingsPage implements OnDestroy {
   }
 
   async startCall(item: CallableMemberVm): Promise<void> {
-    if (!item.callAllowed || this.connectingCall() || this.hasActiveMeeting()) {
+    if (!item.callAllowed || this.connectingCall() || this.hasActiveMeeting() || this.outgoingPreviewOpen()) {
       return;
     }
 
+    const context: OutgoingCallContext = {
+      targetName: item.fullName,
+      sharedGroupIds: item.sharedGroupIds,
+      sharedGroupNames: item.sharedGroupNames,
+    };
+
+    this.callErrorMessage.set('');
     this.clearIncomingCallState();
+    this.callPanelMinimized.set(false);
+
+    try {
+      await this.openOutgoingPreview(context);
+    } catch (error) {
+      this.callErrorMessage.set(
+        (error as { message?: string })?.message || 'Impossibile aprire l’anteprima chiamata',
+      );
+    }
+  }
+
+  async confirmOutgoingPreviewCall(): Promise<void> {
+    const context = this.outgoingPreviewContext();
+    if (!context || this.connectingCall()) {
+      return;
+    }
+
     this.connectingCall.set(true);
     this.callErrorMessage.set('');
 
+    const publisherSources = this.clonePreviewTrackSources();
+    this.clearOutgoingPreviewState();
+
     try {
-      const meeting = await this.resolveMeetingForCall(item);
-      await this.joinMeetingAndConnect(meeting.id, {
-        targetName: item.fullName,
-        sharedGroupNames: item.sharedGroupNames,
-      });
+      const meeting = await this.resolveMeetingForCall(context);
+      await this.joinMeetingAndConnect(
+        meeting.id,
+        {
+          targetName: context.targetName,
+          sharedGroupNames: context.sharedGroupNames,
+        },
+        publisherSources,
+      );
     } catch (error) {
       this.callErrorMessage.set(
         (error as { message?: string })?.message || 'Impossibile avviare la chiamata',
       );
     } finally {
       this.connectingCall.set(false);
+    }
+  }
+
+  cancelOutgoingPreview(): void {
+    this.clearOutgoingPreviewState();
+  }
+
+  togglePreviewBackgroundBlur(): void {
+    this.previewBackgroundBlur.update((value) => !value);
+  }
+
+  minimizeIncomingCall(): void {
+    if (!this.incomingCall()) {
+      return;
+    }
+
+    this.incomingCallMinimized.set(true);
+  }
+
+  restoreIncomingCall(): void {
+    if (!this.incomingCall()) {
+      return;
+    }
+
+    this.incomingCallMinimized.set(false);
+  }
+
+  toggleCallPanelMinimized(): void {
+    if (!this.hasActiveMeeting()) {
+      return;
+    }
+
+    this.callPanelMinimized.update((value) => !value);
+  }
+
+  async toggleLocalPictureInPicture(): Promise<void> {
+    if (!this.document.pictureInPictureEnabled) {
+      this.callErrorMessage.set('Picture-in-Picture non supportato da questo browser.');
+      return;
+    }
+
+    const activePiP = this.document.pictureInPictureElement;
+    if (activePiP) {
+      await this.document.exitPictureInPicture();
+      return;
+    }
+
+    const localVideo = this.document.querySelector('#ov-local-video video') as HTMLVideoElement | null;
+    if (!localVideo) {
+      this.callErrorMessage.set('Video locale non disponibile per Picture-in-Picture.');
+      return;
+    }
+
+    try {
+      await localVideo.requestPictureInPicture();
+    } catch {
+      this.callErrorMessage.set('Impossibile attivare Picture-in-Picture.');
     }
   }
 
@@ -452,6 +572,8 @@ export class MeetingsPage implements OnDestroy {
 
     this.connectingCall.set(true);
     this.callErrorMessage.set('');
+    this.clearOutgoingPreviewState();
+    this.incomingCallMinimized.set(false);
     this.clearIncomingCallState();
 
     try {
@@ -468,6 +590,7 @@ export class MeetingsPage implements OnDestroy {
         (error as { message?: string })?.message || 'Impossibile rispondere alla chiamata',
       );
       this.incomingCall.set(incoming);
+      this.incomingCallMinimized.set(false);
       this.startRingtone();
     } finally {
       this.connectingCall.set(false);
@@ -485,6 +608,7 @@ export class MeetingsPage implements OnDestroy {
       incoming.meeting.id,
       this.getMeetingMarker(incoming.meeting),
     );
+    this.incomingCallMinimized.set(false);
     this.clearIncomingCallState();
   }
 
@@ -535,6 +659,7 @@ export class MeetingsPage implements OnDestroy {
       return;
     }
 
+    this.clearOutgoingPreviewState();
     this.clearIncomingCallState();
     this.connectingCall.set(true);
     this.callErrorMessage.set('');
@@ -557,8 +682,8 @@ export class MeetingsPage implements OnDestroy {
     }
   }
 
-  private async resolveMeetingForCall(item: CallableMemberVm): Promise<MeetingItem> {
-    const sharedGroupId = item.sharedGroupIds[0] || null;
+  private async resolveMeetingForCall(context: OutgoingCallContext): Promise<MeetingItem> {
+    const sharedGroupId = context.sharedGroupIds[0] || null;
 
     if (!sharedGroupId) {
       throw new Error('Nessun gruppo condiviso disponibile per avviare la chiamata.');
@@ -571,7 +696,7 @@ export class MeetingsPage implements OnDestroy {
     if (!room) {
       const createdRoom = await firstValueFrom(
         this.authService.createCompanyRoom({
-          name: `Call ${item.sharedGroupNames[0] || 'Gruppo'}`,
+          name: `Call ${context.sharedGroupNames[0] || 'Gruppo'}`,
           groupId: sharedGroupId,
           type: 'instant',
           visibility: 'group',
@@ -581,16 +706,19 @@ export class MeetingsPage implements OnDestroy {
       room = createdRoom.room;
     }
 
-    return this.resolveOrCreateMeetingForRoom(room, item.fullName);
+    return this.resolveOrCreateMeetingForRoom(room, context.targetName);
   }
 
   private async resolveOrCreateMeetingForRoom(room: CompanyRoom, targetName: string): Promise<MeetingItem> {
     const meetingsResponse = await firstValueFrom(this.authService.fetchCompanyMeetings());
 
     const activeMeeting = meetingsResponse.meetings
-      .filter((meeting) => meeting.roomId === room.id && (meeting.status === 'scheduled' || meeting.status === 'live'))
+      .filter((meeting) => {
+        const isActiveStatus = meeting.status === 'scheduled' || meeting.status === 'live';
+        return isActiveStatus && meeting.roomId === room.id && this.isMeetingFresh(meeting);
+      })
       .sort((left, right) => {
-        return new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime();
+        return this.getMeetingLastActivityTimestamp(right) - this.getMeetingLastActivityTimestamp(left);
       })[0];
 
     if (activeMeeting) {
@@ -611,6 +739,7 @@ export class MeetingsPage implements OnDestroy {
   private async joinMeetingAndConnect(
     meetingId: string,
     context: { targetName: string; sharedGroupNames: string[] },
+    publisherSources?: PublisherTrackSources | null,
   ): Promise<void> {
     const joinResponse = await firstValueFrom(this.authService.joinMeeting(meetingId));
 
@@ -620,11 +749,12 @@ export class MeetingsPage implements OnDestroy {
     this.activeCallTarget.set(context.targetName);
     this.activeCallSharedGroups.set(context.sharedGroupNames);
     this.copyMessage.set('');
+    this.callPanelMinimized.set(false);
     this.updateMeetingQueryParam(joinResponse.meeting.id);
 
     try {
       await this.waitForVideoContainers();
-      await this.connectToOpenVidu(joinResponse.video.token);
+      await this.connectToOpenVidu(joinResponse.video.token, publisherSources);
     } catch (error) {
       await this.safeLeaveMeeting(joinResponse.meeting.id, joinResponse.video.connectionId);
       await this.disconnectOpenViduOnly();
@@ -634,7 +764,10 @@ export class MeetingsPage implements OnDestroy {
     }
   }
 
-  private async connectToOpenVidu(token: string): Promise<void> {
+  private async connectToOpenVidu(
+    token: string,
+    publisherSources?: PublisherTrackSources | null,
+  ): Promise<void> {
     await this.disconnectOpenViduOnly();
     this.clearVideoContainers();
 
@@ -664,14 +797,28 @@ export class MeetingsPage implements OnDestroy {
 
     await session.connect(token);
 
-    const publisher = await openVidu.initPublisherAsync('ov-local-video', {
-      publishAudio: true,
-      publishVideo: true,
+    const hasCustomSources = !!publisherSources;
+    const publishAudio = hasCustomSources ? !!publisherSources?.audioSource : true;
+    const publishVideo = hasCustomSources ? !!publisherSources?.videoSource : true;
+
+    const publisherOptions: Record<string, unknown> = {
+      publishAudio,
+      publishVideo,
       resolution: '640x480',
       frameRate: 30,
       insertMode: 'APPEND',
       mirror: true,
-    } as any);
+    };
+
+    if (publisherSources?.audioSource) {
+      publisherOptions['audioSource'] = publisherSources.audioSource;
+    }
+
+    if (publisherSources?.videoSource) {
+      publisherOptions['videoSource'] = publisherSources.videoSource;
+    }
+
+    const publisher = await openVidu.initPublisherAsync('ov-local-video', publisherOptions as any);
 
     await session.publish(publisher);
 
@@ -694,6 +841,14 @@ export class MeetingsPage implements OnDestroy {
   }
 
   private async disconnectOpenViduOnly(): Promise<void> {
+    if (this.document.pictureInPictureElement) {
+      try {
+        await this.document.exitPictureInPicture();
+      } catch {
+        // noop
+      }
+    }
+
     try {
       this.publisher?.stream?.disposeWebRtcPeer();
     } catch {
@@ -720,6 +875,7 @@ export class MeetingsPage implements OnDestroy {
     this.activeConnectionId.set(null);
     this.activeCallTarget.set('');
     this.activeCallSharedGroups.set([]);
+    this.callPanelMinimized.set(false);
     this.copyMessage.set('');
   }
 
@@ -766,8 +922,148 @@ export class MeetingsPage implements OnDestroy {
     }
   }
 
+  private async openOutgoingPreview(context: OutgoingCallContext): Promise<void> {
+    this.clearOutgoingPreviewState();
+    this.outgoingPreviewContext.set(context);
+    this.previewBackgroundBlur.set(false);
+
+    const mediaDevices = this.document.defaultView?.navigator?.mediaDevices;
+    if (!mediaDevices?.getUserMedia) {
+      this.clearOutgoingPreviewState();
+      throw new Error('Anteprima non disponibile: getUserMedia non supportato.');
+    }
+
+    let stream: MediaStream | null = null;
+
+    try {
+      stream = await mediaDevices.getUserMedia({
+        video: true,
+        audio: true,
+      });
+    } catch {
+      stream = await mediaDevices.getUserMedia({
+        video: true,
+        audio: false,
+      });
+    }
+
+    this.previewStream = stream;
+
+    try {
+      await this.waitForPreviewVideoTargets();
+      this.bindPreviewStreamToVideoTargets(stream);
+    } catch (error) {
+      this.clearOutgoingPreviewState();
+      throw error;
+    }
+  }
+
+  private async waitForPreviewVideoTargets(timeoutMs = 3500): Promise<void> {
+    const win = this.document.defaultView;
+    const startedAt = Date.now();
+
+    while (Date.now() - startedAt < timeoutMs) {
+      const mainVideo = this.document.getElementById('ov-preview-video-main') as HTMLVideoElement | null;
+      const backgroundVideo = this.document.getElementById(
+        'ov-preview-video-background',
+      ) as HTMLVideoElement | null;
+
+      if (mainVideo && backgroundVideo) {
+        return;
+      }
+
+      await new Promise<void>((resolve) => {
+        if (win) {
+          win.setTimeout(resolve, 40);
+          return;
+        }
+
+        setTimeout(resolve, 40);
+      });
+    }
+
+    throw new Error('Anteprima video non pronta. Riprova tra qualche secondo.');
+  }
+
+  private bindPreviewStreamToVideoTargets(stream: MediaStream): void {
+    const mainVideo = this.document.getElementById('ov-preview-video-main') as HTMLVideoElement | null;
+    const backgroundVideo = this.document.getElementById(
+      'ov-preview-video-background',
+    ) as HTMLVideoElement | null;
+
+    if (mainVideo) {
+      mainVideo.srcObject = stream;
+      void mainVideo.play().catch(() => {
+        // noop
+      });
+    }
+
+    if (backgroundVideo) {
+      backgroundVideo.srcObject = stream;
+      void backgroundVideo.play().catch(() => {
+        // noop
+      });
+    }
+  }
+
+  private clonePreviewTrackSources(): PublisherTrackSources | null {
+    const stream = this.previewStream;
+    if (!stream) {
+      return null;
+    }
+
+    const audioTrack = stream.getAudioTracks()[0] || null;
+    const videoTrack = stream.getVideoTracks()[0] || null;
+    const sources: PublisherTrackSources = {};
+
+    if (audioTrack) {
+      sources.audioSource = audioTrack.clone();
+    }
+
+    if (videoTrack) {
+      sources.videoSource = videoTrack.clone();
+    }
+
+    return sources;
+  }
+
+  private clearOutgoingPreviewState(): void {
+    this.outgoingPreviewContext.set(null);
+    this.previewBackgroundBlur.set(false);
+    this.stopPreviewStream();
+  }
+
+  private stopPreviewStream(): void {
+    if (!this.previewStream) {
+      return;
+    }
+
+    for (const track of this.previewStream.getTracks()) {
+      try {
+        track.stop();
+      } catch {
+        // noop
+      }
+    }
+
+    const mainVideo = this.document.getElementById('ov-preview-video-main') as HTMLVideoElement | null;
+    const backgroundVideo = this.document.getElementById(
+      'ov-preview-video-background',
+    ) as HTMLVideoElement | null;
+
+    if (mainVideo) {
+      mainVideo.srcObject = null;
+    }
+
+    if (backgroundVideo) {
+      backgroundVideo.srcObject = null;
+    }
+
+    this.previewStream = null;
+  }
+
   private syncIncomingCall(meetings: MeetingItem[]): void {
-    if (this.hasActiveMeeting() || this.connectingCall()) {
+    if (this.hasActiveMeeting() || this.connectingCall() || this.outgoingPreviewOpen()) {
       return;
     }
 
@@ -797,7 +1093,20 @@ export class MeetingsPage implements OnDestroy {
     }
 
     this.incomingCall.set(nextIncomingCall);
+    this.incomingCallMinimized.set(false);
     this.startRingtone();
+  }
+
+  private updateRoomGroupIndex(rooms: CompanyRoom[]): void {
+    this.roomGroupIdByRoomId = Object.fromEntries(
+      rooms
+        .filter((room) => !!room.id && !!room.groupId)
+        .map((room) => [room.id, room.groupId as string]),
+    );
+  }
+
+  private resolveMeetingGroupId(meeting: MeetingItem): string | null {
+    return meeting.groupId || this.roomGroupIdByRoomId[meeting.roomId] || null;
   }
 
   private isIncomingCandidate(meeting: MeetingItem): boolean {
@@ -811,17 +1120,13 @@ export class MeetingsPage implements OnDestroy {
       return false;
     }
 
-    const currentUserId = this.authStore.user()?.id || null;
-    if (currentUserId && meeting.createdBy === currentUserId) {
-      return false;
-    }
-
-    if (!meeting.groupId) {
+    const meetingGroupId = this.resolveMeetingGroupId(meeting);
+    if (!meetingGroupId) {
       return false;
     }
 
     const currentUserGroupIds = this.currentUserGroupIds();
-    if (!currentUserGroupIds.includes(meeting.groupId)) {
+    if (!currentUserGroupIds.includes(meetingGroupId)) {
       return false;
     }
 
@@ -855,11 +1160,12 @@ export class MeetingsPage implements OnDestroy {
   }
 
   private resolveIncomingSharedGroups(meeting: MeetingItem): string[] {
-    if (!meeting.groupId) {
+    const meetingGroupId = this.resolveMeetingGroupId(meeting);
+    if (!meetingGroupId) {
       return [];
     }
 
-    const groupName = this.vm().groupNameById[meeting.groupId] || meeting.groupId;
+    const groupName = this.vm().groupNameById[meetingGroupId] || meetingGroupId;
     return [groupName];
   }
 
@@ -911,6 +1217,7 @@ export class MeetingsPage implements OnDestroy {
 
   private clearIncomingCallState(): void {
     this.incomingCall.set(null);
+    this.incomingCallMinimized.set(false);
     this.stopRingtone();
   }
 

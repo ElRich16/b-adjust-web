@@ -78,7 +78,7 @@
               type="button"
               label="Chiama"
               icon="pi pi-phone"
-              [disabled]="!item.callAllowed || hasActiveMeeting() || connectingCall()"
+              [disabled]="!item.callAllowed || hasActiveMeeting() || connectingCall() || outgoingPreviewOpen()"
               [outlined]="!item.callAllowed"
               [severity]="item.callAllowed ? 'primary' : 'secondary'"
               [loading]="connectingCall()"
@@ -92,79 +92,69 @@
             <div class="meetings-page__blocked-reason" *ngIf="item.callAllowed && hasActiveMeeting()">
               Chiudi la chiamata corrente prima di avviarne un'altra.
             </div>
+
+            <div class="meetings-page__blocked-reason" *ngIf="item.callAllowed && outgoingPreviewOpen()">
+              Anteprima chiamata gia aperta.
+            </div>
           </td>
         </tr>
       </ng-template>
     </p-table>
   </p-card>
 
-  <p-card styleClass="brand-card shadow-sm meetings-page__incoming-card" *ngIf="incomingCall() as incoming">
-    <ng-template pTemplate="header">
-      <div class="meetings-page__card-header">Chiamata in arrivo</div>
-    </ng-template>
-
-    <div class="meetings-page__call-meta">
-      <div>
-        <strong>Da:</strong>
-        <span>{{ incoming.callerName }}</span>
-      </div>
-
-      <div>
-        <strong>Meeting:</strong>
-        <span>{{ incoming.meeting.title || ('Meeting ' + incoming.meeting.id) }}</span>
-      </div>
-
-      <div>
-        <strong>Meeting ID:</strong>
-        <span>{{ incoming.meeting.id }}</span>
-      </div>
-
-      <div>
-        <strong>Stato:</strong>
-        <span>{{ incoming.meeting.status === 'live' ? 'Live' : 'In attesa risposta' }}</span>
-      </div>
-
-      <div>
-        <strong>Gruppi condivisi:</strong>
-        <span>{{ formatGroupNames(incoming.sharedGroupNames) }}</span>
-      </div>
-
-      <div>
-        <strong>Avviata alle:</strong>
-        <span>{{ incoming.startedAtLabel }}</span>
-      </div>
-    </div>
-
-    <div class="meetings-page__call-actions">
-      <p-button
-        type="button"
-        label="Rispondi"
-        icon="pi pi-phone"
-        severity="success"
-        [loading]="connectingCall()"
-        (onClick)="answerIncomingCall()"
-      />
-
-      <p-button
-        type="button"
-        label="Rifiuta"
-        icon="pi pi-times"
-        severity="secondary"
-        [outlined]="true"
-        [disabled]="connectingCall()"
-        (onClick)="rejectIncomingCall()"
-      />
-    </div>
-  </p-card>
-
-  <p-card styleClass="brand-card shadow-sm" *ngIf="hasActiveMeeting()">
+  <p-card
+    styleClass="brand-card shadow-sm meetings-page__call-panel"
+    *ngIf="hasActiveMeeting()"
+    [ngClass]="{ 'meetings-page__call-panel--minimized': callPanelMinimized() }"
+  >
     <ng-template pTemplate="header">
       <div class="meetings-page__card-header">
         {{ connectingCall() ? 'Connessione chiamata...' : 'Videochiamata attiva' }}
       </div>
     </ng-template>
 
-    <div class="meetings-page__call-meta">
+    <div class="meetings-page__call-actions meetings-page__call-actions--top">
+      <p-button
+        type="button"
+        [label]="callPanelMinimized() ? 'Ripristina' : 'Riduci'"
+        [icon]="callPanelMinimized() ? 'pi pi-window-maximize' : 'pi pi-window-minimize'"
+        severity="secondary"
+        [outlined]="true"
+        [disabled]="connectingCall()"
+        (onClick)="toggleCallPanelMinimized()"
+      />
+
+      <p-button
+        type="button"
+        label="Picture in Picture"
+        icon="pi pi-clone"
+        severity="secondary"
+        [outlined]="true"
+        [disabled]="connectingCall() || !pictureInPictureSupported()"
+        (onClick)="toggleLocalPictureInPicture()"
+      />
+
+      <p-button
+        type="button"
+        label="Copia link invito"
+        icon="pi pi-copy"
+        severity="secondary"
+        [outlined]="true"
+        [disabled]="connectingCall()"
+        (onClick)="copyInviteLink()"
+      />
+
+      <p-button
+        type="button"
+        label="Chiudi chiamata"
+        icon="pi pi-times"
+        severity="danger"
+        [loading]="connectingCall()"
+        (onClick)="leaveCall()"
+      />
+    </div>
+
+    <div class="meetings-page__call-meta" *ngIf="!callPanelMinimized()">
       <div>
         <strong>Meeting:</strong>
         <span>{{ activeMeetingTitle() }}</span>
@@ -191,30 +181,18 @@
       </div>
     </div>
 
-    <div class="meetings-page__call-actions">
-      <p-button
-        type="button"
-        label="Copia link invito"
-        icon="pi pi-copy"
-        severity="secondary"
-        [outlined]="true"
-        [disabled]="connectingCall()"
-        (onClick)="copyInviteLink()"
-      />
-
-      <p-button
-        type="button"
-        label="Chiudi chiamata"
-        icon="pi pi-times"
-        severity="danger"
-        [loading]="connectingCall()"
-        (onClick)="leaveCall()"
-      />
+    <div class="meetings-page__call-meta meetings-page__call-meta--compact" *ngIf="callPanelMinimized()">
+      <div>
+        <strong>{{ activeCallTarget() || 'Meeting attivo' }}</strong>
+      </div>
+      <div>
+        <span>{{ remoteParticipantsCount() }} partecipanti remoti</span>
+      </div>
     </div>
 
     <a
       class="meetings-page__invite-link"
-      *ngIf="inviteLink()"
+      *ngIf="inviteLink() && !callPanelMinimized()"
       [href]="inviteLink()"
       target="_blank"
       rel="noopener noreferrer"
@@ -222,24 +200,186 @@
       {{ inviteLink() }}
     </a>
 
-    <div class="meetings-page__copy-feedback" *ngIf="copyMessage()">
+    <div class="meetings-page__copy-feedback" *ngIf="copyMessage() && !callPanelMinimized()">
       {{ copyMessage() }}
     </div>
 
-    <div class="meetings-page__connecting-hint" *ngIf="connectingCall()">
+    <div class="meetings-page__connecting-hint" *ngIf="connectingCall() && !callPanelMinimized()">
       Collegamento OpenVidu in corso, attendo la preview video...
     </div>
 
-    <div class="meetings-page__video-grid">
+    <div class="meetings-page__video-grid" [ngClass]="{ 'meetings-page__video-grid--minimized': callPanelMinimized() }">
       <div class="meetings-page__video-card">
         <h4>Tu</h4>
         <div id="ov-local-video" class="meetings-page__video-target"></div>
       </div>
 
-      <div class="meetings-page__video-card">
+      <div class="meetings-page__video-card meetings-page__video-card--remote">
         <h4>Altri partecipanti</h4>
         <div id="ov-remote-videos" class="meetings-page__video-target"></div>
       </div>
     </div>
   </p-card>
+
+  <div class="meetings-page__overlay" *ngIf="outgoingPreviewContext() as preview">
+    <section class="meetings-page__preview-modal brand-card">
+      <h3>Anteprima chiamata</h3>
+      <p class="meetings-page__overlay-subtitle">
+        Stai chiamando <strong>{{ preview.targetName }}</strong>
+      </p>
+
+      <div
+        class="meetings-page__preview-stage"
+        [ngClass]="{ 'meetings-page__preview-stage--blurred': previewBackgroundBlur() }"
+      >
+        <video
+          id="ov-preview-video-background"
+          class="meetings-page__preview-video meetings-page__preview-video--background"
+          playsinline
+          autoplay
+          muted
+        ></video>
+
+        <div class="meetings-page__preview-frame">
+          <video
+            id="ov-preview-video-main"
+            class="meetings-page__preview-video meetings-page__preview-video--main"
+            playsinline
+            autoplay
+            muted
+          ></video>
+        </div>
+      </div>
+
+      <div class="meetings-page__call-actions meetings-page__call-actions--overlay">
+        <p-button
+          type="button"
+          [label]="previewBackgroundBlur() ? 'Rimuovi sfocatura' : 'Sfoca sfondo'"
+          icon="pi pi-sliders-h"
+          severity="secondary"
+          [outlined]="true"
+          [disabled]="connectingCall()"
+          (onClick)="togglePreviewBackgroundBlur()"
+        />
+
+        <p-button
+          type="button"
+          label="Annulla"
+          icon="pi pi-times"
+          severity="secondary"
+          [outlined]="true"
+          [disabled]="connectingCall()"
+          (onClick)="cancelOutgoingPreview()"
+        />
+
+        <p-button
+          type="button"
+          label="Avvia chiamata"
+          icon="pi pi-phone"
+          [loading]="connectingCall()"
+          (onClick)="confirmOutgoingPreviewCall()"
+        />
+      </div>
+    </section>
+  </div>
+
+  <div class="meetings-page__overlay" *ngIf="incomingCall() && !incomingCallMinimized()">
+    <section class="meetings-page__incoming-modal brand-card" *ngIf="incomingCall() as incoming">
+      <h3>Chiamata in arrivo</h3>
+      <p class="meetings-page__overlay-subtitle">
+        <strong>{{ incoming.callerName }}</strong> ti sta chiamando
+      </p>
+
+      <div class="meetings-page__call-meta">
+        <div>
+          <strong>Meeting:</strong>
+          <span>{{ incoming.meeting.title || ('Meeting ' + incoming.meeting.id) }}</span>
+        </div>
+
+        <div>
+          <strong>Meeting ID:</strong>
+          <span>{{ incoming.meeting.id }}</span>
+        </div>
+
+        <div>
+          <strong>Stato:</strong>
+          <span>{{ incoming.meeting.status === 'live' ? 'Live' : 'In attesa risposta' }}</span>
+        </div>
+
+        <div>
+          <strong>Gruppi condivisi:</strong>
+          <span>{{ formatGroupNames(incoming.sharedGroupNames) }}</span>
+        </div>
+
+        <div>
+          <strong>Avviata alle:</strong>
+          <span>{{ incoming.startedAtLabel }}</span>
+        </div>
+      </div>
+
+      <div class="meetings-page__call-actions meetings-page__call-actions--overlay">
+        <p-button
+          type="button"
+          label="Riduci"
+          icon="pi pi-window-minimize"
+          severity="secondary"
+          [outlined]="true"
+          [disabled]="connectingCall()"
+          (onClick)="minimizeIncomingCall()"
+        />
+
+        <p-button
+          type="button"
+          label="Rifiuta"
+          icon="pi pi-times"
+          severity="secondary"
+          [outlined]="true"
+          [disabled]="connectingCall()"
+          (onClick)="rejectIncomingCall()"
+        />
+
+        <p-button
+          type="button"
+          label="Rispondi"
+          icon="pi pi-phone"
+          severity="success"
+          [loading]="connectingCall()"
+          (onClick)="answerIncomingCall()"
+        />
+      </div>
+    </section>
+  </div>
+
+  <section class="meetings-page__incoming-mini brand-card" *ngIf="incomingCall() && incomingCallMinimized()">
+    <div class="meetings-page__incoming-mini-title">Chiamata in arrivo</div>
+    <div class="meetings-page__incoming-mini-subtitle">{{ incomingCall()?.callerName }}</div>
+
+    <div class="meetings-page__call-actions meetings-page__call-actions--mini">
+      <p-button
+        type="button"
+        icon="pi pi-window-maximize"
+        severity="secondary"
+        [outlined]="true"
+        [disabled]="connectingCall()"
+        (onClick)="restoreIncomingCall()"
+      />
+
+      <p-button
+        type="button"
+        icon="pi pi-times"
+        severity="secondary"
+        [outlined]="true"
+        [disabled]="connectingCall()"
+        (onClick)="rejectIncomingCall()"
+      />
+
+      <p-button
+        type="button"
+        icon="pi pi-phone"
+        severity="success"
+        [loading]="connectingCall()"
+        (onClick)="answerIncomingCall()"
+      />
+    </div>
+  </section>
 </section>

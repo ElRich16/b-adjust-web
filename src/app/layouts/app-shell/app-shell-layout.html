@@ -89,4 +89,86 @@
       <router-outlet></router-outlet>
     </main>
   </div>
+
+  <div class="shell__call-overlay" *ngIf="incomingCall() && !incomingCallMinimized()">
+    <section class="shell__call-modal brand-card" *ngIf="incomingCall() as incoming">
+      <h3>Chiamata in arrivo</h3>
+      <p>
+        Un utente del tuo gruppo ha avviato una videochiamata.
+      </p>
+
+      <div class="shell__call-meta">
+        <div>
+          <strong>Meeting:</strong>
+          <span>{{ incoming.meeting.title || ('Meeting ' + incoming.meeting.id) }}</span>
+        </div>
+        <div>
+          <strong>Meeting ID:</strong>
+          <span>{{ incoming.meeting.id }}</span>
+        </div>
+        <div>
+          <strong>Inizio:</strong>
+          <span>{{ incoming.startedAtLabel }}</span>
+        </div>
+      </div>
+
+      <div class="shell__call-actions">
+        <p-button
+          type="button"
+          label="Riduci"
+          icon="pi pi-window-minimize"
+          severity="secondary"
+          [outlined]="true"
+          (onClick)="minimizeIncomingCallFromShell()"
+        />
+
+        <p-button
+          type="button"
+          label="Rifiuta"
+          icon="pi pi-times"
+          severity="secondary"
+          [outlined]="true"
+          (onClick)="rejectIncomingCallFromShell()"
+        />
+
+        <p-button
+          type="button"
+          label="Apri chiamata"
+          icon="pi pi-phone"
+          severity="success"
+          (onClick)="answerIncomingCallFromShell()"
+        />
+      </div>
+    </section>
+  </div>
+
+  <section class="shell__call-mini brand-card" *ngIf="incomingCall() && incomingCallMinimized()">
+    <div class="shell__call-mini-title">Chiamata in arrivo</div>
+    <div class="shell__call-mini-subtitle">{{ incomingCall()?.meeting?.title || 'Meeting attivo' }}</div>
+
+    <div class="shell__call-actions">
+      <p-button
+        type="button"
+        icon="pi pi-window-maximize"
+        severity="secondary"
+        [outlined]="true"
+        (onClick)="restoreIncomingCallFromShell()"
+      />
+
+      <p-button
+        type="button"
+        icon="pi pi-times"
+        severity="secondary"
+        [outlined]="true"
+        (onClick)="rejectIncomingCallFromShell()"
+      />
+
+      <p-button
+        type="button"
+        icon="pi pi-phone"
+        severity="success"
+        (onClick)="answerIncomingCallFromShell()"
+      />
+    </div>
+  </section>
 </div>
