@@ -1,0 +1,59 @@
+<div class="min-h-screen brand-bg">
+  <div class="mx-auto flex min-h-screen max-w-7xl items-center justify-center p-6">
+    <p-card styleClass="w-full max-w-md rounded-2xl shadow-2xl brand-card">
+      <ng-template pTemplate="header">
+        <div
+          class="flex items-center gap-4 border-b px-6 py-5"
+          style="border-color: var(--brand-border)"
+        >
+          <div
+            class="flex h-12 w-12 items-center justify-center rounded-xl bg-[var(--brand-primary)] text-white"
+          >
+            <i class="pi pi-video text-xl"></i>
+          </div>
+
+          <div>
+            <div class="text-xl font-semibold">{{ appName() }}</div>
+            <div class="text-sm" style="color: var(--brand-text-muted)">
+              Portale: {{ portalSlug() }}
+            </div>
+          </div>
+        </div>
+      </ng-template>
+
+      <form [formGroup]="form" (ngSubmit)="submit()" class="flex flex-col gap-5 p-2">
+        <div class="flex flex-col gap-2">
+          <label for="email" class="text-sm font-medium">Email</label>
+          <input id="email" pInputText type="email" formControlName="email" class="w-full" />
+        </div>
+
+        <div class="flex flex-col gap-2">
+          <label for="password" class="text-sm font-medium">Password</label>
+          <p-password
+            inputId="password"
+            formControlName="password"
+            [feedback]="false"
+            [toggleMask]="true"
+            styleClass="w-full"
+            inputStyleClass="w-full"
+          />
+        </div>
+
+        <div
+          *ngIf="errorMessage()"
+          class="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-600"
+        >
+          {{ errorMessage() }}
+        </div>
+
+        <p-button
+          type="submit"
+          label="Accedi"
+          icon="pi pi-sign-in"
+          [loading]="loading() || brandingLoading()"
+          styleClass="w-full"
+        />
+      </form>
+    </p-card>
+  </div>
+</div>

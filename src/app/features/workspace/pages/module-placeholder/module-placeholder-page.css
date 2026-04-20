@@ -1,0 +1,56 @@
+:host {
+  display: block;
+}
+
+.module-placeholder {
+  display: grid;
+  gap: 1rem;
+}
+
+.module-placeholder__hero-content {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.module-placeholder__icon {
+  display: flex;
+  height: 3rem;
+  width: 3rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 1rem;
+  font-size: 1.2rem;
+  color: #0f172a;
+  background: linear-gradient(140deg, #bae6fd 0%, #7dd3fc 100%);
+}
+
+.module-placeholder__hero h2 {
+  margin: 0;
+  color: var(--brand-text);
+}
+
+.module-placeholder__hero p {
+  margin: 0.25rem 0 0;
+  color: var(--brand-text-muted);
+}
+
+.module-placeholder__card-title {
+  padding: 1rem 1.25rem 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--brand-text);
+}
+
+.module-placeholder__list {
+  margin: 0;
+  padding-left: 1.2rem;
+  color: var(--brand-text);
+  display: grid;
+  gap: 0.5rem;
+}
+
+.module-placeholder__empty {
+  margin: 0;
+  color: var(--brand-text-muted);
+}

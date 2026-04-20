@@ -1,0 +1,92 @@
+<div class="shell" [class.shell--collapsed]="sidebarCollapsed() && !isMobile()">
+  <aside class="shell__aside" [class.shell__aside--open]="sidebarOpen() && isMobile()">
+    <div class="shell__brand">
+      <div class="shell__logo">B</div>
+
+      <div>
+        <div class="shell__brand-title">B-Adjust</div>
+        <div class="shell__brand-subtitle">Control Center</div>
+      </div>
+
+      <button
+        type="button"
+        class="shell__close"
+        (click)="closeSidebar()"
+        aria-label="Chiudi menu"
+      >
+        <i class="pi pi-times"></i>
+      </button>
+    </div>
+
+    <nav class="shell__nav">
+      <a
+        *ngFor="let item of navItems()"
+        class="shell__nav-link"
+        [routerLink]="item.route"
+        routerLinkActive="shell__nav-link--active"
+        [routerLinkActiveOptions]="{ exact: item.exact ?? true }"
+      >
+        <i class="pi" [ngClass]="item.icon"></i>
+        <span>{{ item.label }}</span>
+      </a>
+    </nav>
+
+    <div class="shell__footer">
+      <div class="shell__user-name">{{ userName() }}</div>
+      <div class="shell__company-name">{{ companyName() }}</div>
+
+      <p-button
+        [label]="logoutLabel()"
+        icon="pi pi-sign-out"
+        severity="secondary"
+        [styleClass]="logoutButtonClass()"
+        (onClick)="logout()"
+      />
+    </div>
+  </aside>
+
+  <div class="shell__overlay" *ngIf="isMobile() && sidebarOpen()" (click)="closeSidebar()"></div>
+
+  <div class="shell__main">
+    <header class="shell__header brand-card">
+      <button
+        type="button"
+        class="shell__menu-btn"
+        [attr.aria-label]="toggleButtonLabel()"
+        [title]="toggleButtonLabel()"
+        (click)="toggleSidebar()"
+      >
+        <i class="pi" [ngClass]="pageIcon()"></i>
+      </button>
+
+      <div class="shell__header-copy">
+        <h1>{{ pageTitle() }}</h1>
+        <p>
+          <span *ngIf="loadingBootstrap()">Sincronizzazione profilo...</span>
+          <span *ngIf="!loadingBootstrap()">Pannello operativo</span>
+        </p>
+
+        <div class="shell__header-meta" *ngIf="!loadingBootstrap()">
+          <span class="shell__header-pill shell__header-pill--portal">
+            <i class="pi pi-globe"></i>
+            <span>Portale: {{ portalName() }}</span>
+          </span>
+
+          <span class="shell__header-pill shell__header-pill--group" *ngFor="let group of userGroups()">
+            <i class="pi pi-users"></i>
+            <span>{{ group }}</span>
+          </span>
+
+          <span class="shell__header-pill shell__header-pill--empty" *ngIf="userGroups().length === 0">
+            <i class="pi pi-info-circle"></i>
+            <span>Nessun gruppo assegnato</span>
+          </span>
+        </div>
+      </div>
+    </header>
+
+    <main class="shell__content">
+      <router-outlet></router-outlet>
+    </main>
+  </div>
+</div>

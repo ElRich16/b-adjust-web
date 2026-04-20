@@ -1,0 +1,245 @@
+<section class="meetings-page">
+  <div class="meetings-page__intro brand-card">
+    <div>
+      <h2>Videochiamate utenti (OpenVidu)</h2>
+      <p>
+        Chiamata consentita tra utenti attivi/online con almeno un gruppo condiviso nel portale corrente.
+      </p>
+
+      <div class="meetings-page__meta">
+        <span class="meetings-page__pill meetings-page__pill--portal">
+          <i class="pi pi-globe"></i>
+          Portale: {{ portalSlug() }}
+        </span>
+
+        <span class="meetings-page__pill meetings-page__pill--group" *ngFor="let groupName of currentUserGroupNames()">
+          <i class="pi pi-users"></i>
+          {{ groupName }}
+        </span>
+
+        <span class="meetings-page__pill meetings-page__pill--empty" *ngIf="currentUserGroupNames().length === 0">
+          <i class="pi pi-info-circle"></i>
+          Nessun gruppo assegnato
+        </span>
+      </div>
+    </div>
+
+    <div>
+      <p-button
+        type="button"
+        label="Ricarica"
+        icon="pi pi-refresh"
+        severity="secondary"
+        [outlined]="true"
+        [disabled]="loading() || connectingCall()"
+        (onClick)="refresh()"
+      />
+    </div>
+  </div>
+
+  <div class="meetings-page__warning" *ngIf="!loading() && currentUserGroupNames().length === 0">
+    Non hai gruppi assegnati: non puoi avviare chiamate finche non appartieni ad almeno un gruppo.
+  </div>
+
+  <div class="meetings-page__error" *ngIf="errorMessage()">
+    {{ errorMessage() }}
+  </div>
+
+  <div class="meetings-page__error" *ngIf="callErrorMessage()">
+    {{ callErrorMessage() }}
+  </div>
+
+  <p-card styleClass="brand-card shadow-sm">
+    <ng-template pTemplate="header">
+      <div class="meetings-page__card-header">Rubrica utenti ({{ callableMembers().length }})</div>
+    </ng-template>
+
+    <p-table [value]="callableMembers()" [loading]="loading()" responsiveLayout="scroll">
+      <ng-template pTemplate="header">
+        <tr>
+          <th>Nome</th>
+          <th>Email</th>
+          <th>Stato</th>
+          <th>Gruppi utente</th>
+          <th>Gruppi condivisi</th>
+          <th>Azione</th>
+        </tr>
+      </ng-template>
+
+      <ng-template pTemplate="body" let-item>
+        <tr>
+          <td>{{ item.fullName }}</td>
+          <td>{{ item.email }}</td>
+          <td>{{ formatStatus(item.status) }}</td>
+          <td>{{ formatGroupNames(item.memberGroupNames) }}</td>
+          <td>{{ formatGroupNames(item.sharedGroupNames) }}</td>
+          <td>
+            <p-button
+              type="button"
+              label="Chiama"
+              icon="pi pi-phone"
+              [disabled]="!item.callAllowed || hasActiveMeeting() || connectingCall()"
+              [outlined]="!item.callAllowed"
+              [severity]="item.callAllowed ? 'primary' : 'secondary'"
+              [loading]="connectingCall()"
+              (onClick)="startCall(item)"
+            />
+
+            <div class="meetings-page__blocked-reason" *ngIf="!item.callAllowed">
+              {{ item.blockedReason }}
+            </div>
+
+            <div class="meetings-page__blocked-reason" *ngIf="item.callAllowed && hasActiveMeeting()">
+              Chiudi la chiamata corrente prima di avviarne un'altra.
+            </div>
+          </td>
+        </tr>
+      </ng-template>
+    </p-table>
+  </p-card>
+
+  <p-card styleClass="brand-card shadow-sm meetings-page__incoming-card" *ngIf="incomingCall() as incoming">
+    <ng-template pTemplate="header">
+      <div class="meetings-page__card-header">Chiamata in arrivo</div>
+    </ng-template>
+
+    <div class="meetings-page__call-meta">
+      <div>
+        <strong>Da:</strong>
+        <span>{{ incoming.callerName }}</span>
+      </div>
+
+      <div>
+        <strong>Meeting:</strong>
+        <span>{{ incoming.meeting.title || ('Meeting ' + incoming.meeting.id) }}</span>
+      </div>
+
+      <div>
+        <strong>Meeting ID:</strong>
+        <span>{{ incoming.meeting.id }}</span>
+      </div>
+
+      <div>
+        <strong>Stato:</strong>
+        <span>{{ incoming.meeting.status === 'live' ? 'Live' : 'In attesa risposta' }}</span>
+      </div>
+
+      <div>
+        <strong>Gruppi condivisi:</strong>
+        <span>{{ formatGroupNames(incoming.sharedGroupNames) }}</span>
+      </div>
+
+      <div>
+        <strong>Avviata alle:</strong>
+        <span>{{ incoming.startedAtLabel }}</span>
+      </div>
+    </div>
+
+    <div class="meetings-page__call-actions">
+      <p-button
+        type="button"
+        label="Rispondi"
+        icon="pi pi-phone"
+        severity="success"
+        [loading]="connectingCall()"
+        (onClick)="answerIncomingCall()"
+      />
+
+      <p-button
+        type="button"
+        label="Rifiuta"
+        icon="pi pi-times"
+        severity="secondary"
+        [outlined]="true"
+        [disabled]="connectingCall()"
+        (onClick)="rejectIncomingCall()"
+      />
+    </div>
+  </p-card>
+
+  <p-card styleClass="brand-card shadow-sm" *ngIf="hasActiveMeeting()">
+    <ng-template pTemplate="header">
+      <div class="meetings-page__card-header">
+        {{ connectingCall() ? 'Connessione chiamata...' : 'Videochiamata attiva' }}
+      </div>
+    </ng-template>
+
+    <div class="meetings-page__call-meta">
+      <div>
+        <strong>Meeting:</strong>
+        <span>{{ activeMeetingTitle() }}</span>
+      </div>
+
+      <div>
+        <strong>Meeting ID:</strong>
+        <span>{{ activeMeetingId() }}</span>
+      </div>
+
+      <div>
+        <strong>Interlocutore:</strong>
+        <span>{{ activeCallTarget() || 'Accesso da link diretto' }}</span>
+      </div>
+
+      <div>
+        <strong>Gruppi condivisi:</strong>
+        <span>{{ activeCallGroupLabel() }}</span>
+      </div>
+
+      <div>
+        <strong>Partecipanti remoti:</strong>
+        <span>{{ remoteParticipantsCount() }}</span>
+      </div>
+    </div>
+
+    <div class="meetings-page__call-actions">
+      <p-button
+        type="button"
+        label="Copia link invito"
+        icon="pi pi-copy"
+        severity="secondary"
+        [outlined]="true"
+        [disabled]="connectingCall()"
+        (onClick)="copyInviteLink()"
+      />
+
+      <p-button
+        type="button"
+        label="Chiudi chiamata"
+        icon="pi pi-times"
+        severity="danger"
+        [loading]="connectingCall()"
+        (onClick)="leaveCall()"
+      />
+    </div>
+
+    <a
+      class="meetings-page__invite-link"
+      *ngIf="inviteLink()"
+      [href]="inviteLink()"
+      target="_blank"
+      rel="noopener noreferrer"
+    >
+      {{ inviteLink() }}
+    </a>
+
+    <div class="meetings-page__copy-feedback" *ngIf="copyMessage()">
+      {{ copyMessage() }}
+    </div>
+
+    <div class="meetings-page__connecting-hint" *ngIf="connectingCall()">
+      Collegamento OpenVidu in corso, attendo la preview video...
+    </div>
+
+    <div class="meetings-page__video-grid">
+      <div class="meetings-page__video-card">
+        <h4>Tu</h4>
+        <div id="ov-local-video" class="meetings-page__video-target"></div>
+      </div>
+
+      <div class="meetings-page__video-card">
+        <h4>Altri partecipanti</h4>
+        <div id="ov-remote-videos" class="meetings-page__video-target"></div>
+      </div>
+    </div>
+  </p-card>
+</section>

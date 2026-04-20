@@ -1,0 +1,35 @@
+@import 'tailwindcss';
+@plugin "tailwindcss-primeui";
+@import 'primeicons/primeicons.css';
+
+:root {
+  --brand-primary: #1e88e5;
+  --brand-secondary: #0d47a1;
+  --brand-surface: #f8fafc;
+  --brand-surface-2: #ffffff;
+  --brand-text: #0f172a;
+  --brand-text-muted: #64748b;
+  --brand-border: #e2e8f0;
+  --brand-logo-url: none;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  font-family: Inter, system-ui, sans-serif;
+  background: var(--brand-surface);
+  color: var(--brand-text);
+}
+
+.brand-bg {
+  background-color: var(--brand-surface);
+}
+
+.brand-card {
+  background-color: var(--brand-surface-2);
+  border: 1px solid var(--brand-border);
+}

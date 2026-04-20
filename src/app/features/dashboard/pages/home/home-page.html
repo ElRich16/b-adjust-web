@@ -1,0 +1,39 @@
+<section class="dashboard-page">
+  <div class="dashboard-page__intro brand-card">
+    <h2>Panoramica</h2>
+    <p>Stato sessione e dati principali del tenant corrente.</p>
+  </div>
+
+  <div *ngIf="loading()" class="dashboard-page__state brand-card">Caricamento dati...</div>
+
+  <div *ngIf="errorMessage()" class="dashboard-page__error">
+    {{ errorMessage() }}
+  </div>
+
+  <div *ngIf="!loading() && me()" class="dashboard-page__grid">
+    <p-card styleClass="rounded-2xl shadow-sm brand-card">
+      <ng-template pTemplate="header">
+        <div class="dashboard-page__card-header">Utente</div>
+      </ng-template>
+
+      <div class="dashboard-page__card-body">
+        <div><strong>Nome:</strong> {{ me()!.user.firstName }} {{ me()!.user.lastName }}</div>
+        <div><strong>Email:</strong> {{ me()!.user.email }}</div>
+        <div><strong>Status:</strong> {{ me()!.user.status }}</div>
+      </div>
+    </p-card>
+
+    <p-card styleClass="rounded-2xl shadow-sm brand-card">
+      <ng-template pTemplate="header">
+        <div class="dashboard-page__card-header">Azienda</div>
+      </ng-template>
+
+      <div class="dashboard-page__card-body" *ngIf="me()!.company">
+        <div><strong>Nome:</strong> {{ me()!.company!.name }}</div>
+        <div><strong>Slug:</strong> {{ me()!.company!.slug }}</div>
+        <div><strong>Portale:</strong> {{ me()!.company!.portalSlug || '-' }}</div>
+        <div><strong>Ruolo:</strong> {{ me()!.company!.role }}</div>
+      </div>
+    </p-card>
+  </div>
+</section>

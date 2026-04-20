@@ -1,0 +1,28 @@
+<section class="module-placeholder">
+  <p-card styleClass="module-placeholder__hero brand-card shadow-sm">
+    <div class="module-placeholder__hero-content">
+      <div class="module-placeholder__icon">
+        <i class="pi" [ngClass]="icon()"></i>
+      </div>
+
+      <div>
+        <h2>{{ title() }}</h2>
+        <p>{{ subtitle() }}</p>
+      </div>
+    </div>
+  </p-card>
+
+  <p-card styleClass="brand-card shadow-sm">
+    <ng-template pTemplate="header">
+      <div class="module-placeholder__card-title">Checklist iniziale</div>
+    </ng-template>
+
+    <ul class="module-placeholder__list" *ngIf="items().length > 0">
+      <li *ngFor="let item of items()">{{ item }}</li>
+    </ul>
+
+    <p class="module-placeholder__empty" *ngIf="items().length === 0">
+      Nessun elemento configurato per questo modulo.
+    </p>
+  </p-card>
+</section>

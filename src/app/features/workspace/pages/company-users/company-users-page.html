@@ -1,0 +1,249 @@
+<section class="company-users-page">
+  <div class="company-users-page__intro brand-card">
+    <div>
+      <h2>Utenti e Gruppi Azienda</h2>
+      <p>Gestione centralizzata di gruppi e membri per il tenant corrente.</p>
+      <div class="company-users-page__role">Ruolo corrente: {{ companyRoleLabel() }}</div>
+    </div>
+
+    <div class="company-users-page__intro-actions">
+      <p-button
+        type="button"
+        label="Nuovo gruppo"
+        icon="pi pi-sitemap"
+        [disabled]="loading() || !isCompanyAdmin()"
+        (onClick)="openCreateGroupDialog()"
+      />
+
+      <p-button
+        type="button"
+        label="Nuovo membro"
+        icon="pi pi-user-plus"
+        [disabled]="loading() || !isCompanyAdmin()"
+        (onClick)="openCreateMemberDialog()"
+      />
+
+      <p-button
+        type="button"
+        label="Ricarica"
+        icon="pi pi-refresh"
+        severity="secondary"
+        [outlined]="true"
+        [disabled]="loading()"
+        (onClick)="refresh()"
+      />
+    </div>
+  </div>
+
+  <div *ngIf="!isCompanyAdmin()" class="company-users-page__warning">
+    Il tuo ruolo non consente la creazione di gruppi o membri. Richiedi permessi admin aziendali.
+  </div>
+
+  <div *ngIf="errorMessage()" class="company-users-page__error">
+    {{ errorMessage() }}
+  </div>
+
+  <div class="company-users-page__grid">
+    <p-card styleClass="rounded-2xl shadow-sm brand-card">
+      <ng-template pTemplate="header">
+        <div class="company-users-page__card-header">Gruppi ({{ groups().length }})</div>
+      </ng-template>
+
+      <p-table [value]="groups()" [loading]="loading()" responsiveLayout="scroll">
+        <ng-template pTemplate="header">
+          <tr>
+            <th>Nome</th>
+            <th>Descrizione</th>
+            <th>Creato il</th>
+          </tr>
+        </ng-template>
+
+        <ng-template pTemplate="body" let-group>
+          <tr>
+            <td>{{ group.name }}</td>
+            <td>{{ group.description || '-' }}</td>
+            <td>{{ group.createdAt ? (group.createdAt | date: 'dd/MM/yyyy HH:mm') : '-' }}</td>
+          </tr>
+        </ng-template>
+      </p-table>
+    </p-card>
+
+    <p-card styleClass="rounded-2xl shadow-sm brand-card">
+      <ng-template pTemplate="header">
+        <div class="company-users-page__card-header">Membri ({{ members().length }})</div>
+      </ng-template>
+
+      <p-table [value]="members()" [loading]="loading()" responsiveLayout="scroll">
+        <ng-template pTemplate="header">
+          <tr>
+            <th>Nome</th>
+            <th>Email</th>
+            <th>Ruolo</th>
+            <th>Gruppi</th>
+            <th>Stato</th>
+            <th>Creato il</th>
+          </tr>
+        </ng-template>
+
+        <ng-template pTemplate="body" let-member>
+          <tr>
+            <td>{{ getMemberFullName(member) }}</td>
+            <td>{{ getMemberEmail(member) }}</td>
+            <td>{{ formatMemberRole(member.role) }}</td>
+            <td>{{ formatMemberGroups(member) }}</td>
+            <td>{{ member.status }}</td>
+            <td>{{ member.createdAt ? (member.createdAt | date: 'dd/MM/yyyy HH:mm') : '-' }}</td>
+          </tr>
+        </ng-template>
+      </p-table>
+    </p-card>
+  </div>
+
+  <p-dialog
+    [visible]="groupDialogVisible()"
+    (visibleChange)="groupDialogVisible.set($event)"
+    [modal]="true"
+    [draggable]="false"
+    [resizable]="false"
+    [closeOnEscape]="!creatingGroup()"
+    [closable]="!creatingGroup()"
+    [style]="{ width: 'min(560px, 95vw)' }"
+    (onHide)="closeCreateGroupDialog()"
+  >
+    <ng-template pTemplate="header">
+      <div class="company-users-page__dialog-title">Nuovo gruppo</div>
+    </ng-template>
+
+    <form class="company-users-page__form" [formGroup]="createGroupForm" (ngSubmit)="submitCreateGroup()">
+      <div class="company-users-page__field">
+        <label for="groupName">Nome gruppo</label>
+        <input id="groupName" pInputText formControlName="name" />
+      </div>
+
+      <div class="company-users-page__field">
+        <label for="groupDescription">Descrizione (opzionale)</label>
+        <input id="groupDescription" pInputText formControlName="description" />
+      </div>
+
+      <div *ngIf="createGroupErrorMessage()" class="company-users-page__error">
+        {{ createGroupErrorMessage() }}
+      </div>
+
+      <div class="company-users-page__actions">
+        <p-button
+          type="button"
+          label="Annulla"
+          severity="secondary"
+          [outlined]="true"
+          [disabled]="creatingGroup()"
+          (onClick)="closeCreateGroupDialog()"
+        />
+
+        <p-button
+          type="submit"
+          label="Crea gruppo"
+          icon="pi pi-check"
+          [loading]="creatingGroup()"
+        />
+      </div>
+    </form>
+  </p-dialog>
+
+  <p-dialog
+    [visible]="memberDialogVisible()"
+    (visibleChange)="memberDialogVisible.set($event)"
+    [modal]="true"
+    [draggable]="false"
+    [resizable]="false"
+    [closeOnEscape]="!creatingMember()"
+    [closable]="!creatingMember()"
+    [style]="{ width: 'min(680px, 95vw)' }"
+    (onHide)="closeCreateMemberDialog()"
+  >
+    <ng-template pTemplate="header">
+      <div class="company-users-page__dialog-title">Nuovo membro</div>
+    </ng-template>
+
+    <form class="company-users-page__form" [formGroup]="createMemberForm" (ngSubmit)="submitCreateMember()">
+      <div class="company-users-page__form-grid">
+        <div class="company-users-page__field">
+          <label for="memberFirstName">Nome</label>
+          <input id="memberFirstName" pInputText formControlName="firstName" />
+        </div>
+
+        <div class="company-users-page__field">
+          <label for="memberLastName">Cognome</label>
+          <input id="memberLastName" pInputText formControlName="lastName" />
+        </div>
+
+        <div class="company-users-page__field">
+          <label for="memberEmail">Email</label>
+          <input id="memberEmail" pInputText type="email" formControlName="email" />
+        </div>
+
+        <div class="company-users-page__field">
+          <label for="memberPassword">Password iniziale</label>
+          <p-password
+            inputId="memberPassword"
+            formControlName="password"
+            [feedback]="false"
+            [toggleMask]="true"
+            inputStyleClass="w-full"
+          />
+        </div>
+
+        <div class="company-users-page__field">
+          <label for="memberCompanyRole">Ruolo aziendale</label>
+          <select id="memberCompanyRole" formControlName="companyRole">
+            <option *ngFor="let roleOption of companyRoleOptions" [value]="roleOption.value">
+              {{ roleOption.label }}
+            </option>
+          </select>
+        </div>
+
+        <div class="company-users-page__field">
+          <label for="memberGroup">Gruppo (opzionale)</label>
+          <select id="memberGroup" formControlName="groupId">
+            <option value="">Nessun gruppo</option>
+            <option *ngFor="let group of groups()" [value]="group.id">{{ group.name }}</option>
+          </select>
+        </div>
+
+        <div class="company-users-page__field">
+          <label for="memberGroupRole">Ruolo nel gruppo</label>
+          <select
+            id="memberGroupRole"
+            formControlName="groupRole"
+            [disabled]="!createMemberForm.controls.groupId.value"
+          >
+            <option *ngFor="let roleOption of groupRoleOptions" [value]="roleOption.value">
+              {{ roleOption.label }}
+            </option>
+          </select>
+        </div>
+      </div>
+
+      <div *ngIf="createMemberErrorMessage()" class="company-users-page__error">
+        {{ createMemberErrorMessage() }}
+      </div>
+
+      <div class="company-users-page__actions">
+        <p-button
+          type="button"
+          label="Annulla"
+          severity="secondary"
+          [outlined]="true"
+          [disabled]="creatingMember()"
+          (onClick)="closeCreateMemberDialog()"
+        />
+
+        <p-button
+          type="submit"
+          label="Crea membro"
+          icon="pi pi-check"
+          [loading]="creatingMember()"
+        />
+      </div>
+    </form>
+  </p-dialog>
+</section>

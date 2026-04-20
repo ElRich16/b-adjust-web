@@ -1,0 +1,613 @@
+<section class="admin-companies-page">
+  <div class="admin-companies-page__intro brand-card">
+    <div>
+      <h2>Gestione Aziende</h2>
+      <p>Tabella centrale tenant con onboarding guidato: azienda, gruppi, admin e membri.</p>
+    </div>
+
+    <div class="admin-companies-page__intro-actions">
+      <p-button
+        type="button"
+        label="Crea azienda"
+        icon="pi pi-building"
+        [disabled]="loading()"
+        (onClick)="openCreateCompanyWizard()"
+      />
+
+      <p-button
+        type="button"
+        label="Ricarica dati"
+        icon="pi pi-refresh"
+        severity="secondary"
+        [outlined]="true"
+        [disabled]="loading()"
+        (onClick)="refreshCompanies()"
+      />
+    </div>
+  </div>
+
+  <p-card *ngIf="createdCompany() as created" styleClass="rounded-2xl shadow-sm brand-card">
+    <ng-template pTemplate="header">
+      <div class="admin-companies-page__card-header">Ultimo onboarding completato</div>
+    </ng-template>
+
+    <div class="admin-companies-page__created">
+      <div class="admin-companies-page__created-meta">
+        <div><strong>Azienda:</strong> {{ created.companyName }}</div>
+        <div><strong>Portal:</strong> {{ created.portalSlug }}</div>
+        <div><strong>Admin:</strong> {{ created.ownerEmail }}</div>
+        <div><strong>Password:</strong> {{ created.ownerPassword }}</div>
+        <div><strong>Gruppi:</strong> {{ created.groups.length }}</div>
+        <div><strong>Membri:</strong> {{ created.members.length }}</div>
+      </div>
+
+      <a
+        class="admin-companies-page__link"
+        [href]="created.loginUrl"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        Apri login tenant
+      </a>
+
+      <div *ngIf="created.groups.length > 0" class="admin-companies-page__chips">
+        <span class="admin-companies-page__chip" *ngFor="let group of created.groups">{{ group }}</span>
+      </div>
+    </div>
+  </p-card>
+
+  <div *ngIf="errorMessage()" class="admin-companies-page__error">
+    {{ errorMessage() }}
+  </div>
+
+  <p-card styleClass="rounded-2xl shadow-sm brand-card">
+    <ng-template pTemplate="header">
+      <div class="admin-companies-page__card-header">
+        Aziende registrate ({{ companies().length }})
+      </div>
+    </ng-template>
+
+    <p-table [value]="companies()" [loading]="loading()" responsiveLayout="scroll">
+      <ng-template pTemplate="header">
+        <tr>
+          <th>Nome</th>
+          <th>Owner</th>
+          <th>Piano</th>
+          <th>Portal</th>
+          <th>Azienda</th>
+          <th>Portale</th>
+          <th>Creata il</th>
+          <th>Accesso</th>
+          <th>Gestione</th>
+        </tr>
+      </ng-template>
+
+      <ng-template pTemplate="body" let-company>
+        <tr>
+          <td>{{ company.name }}</td>
+          <td>{{ company.owner?.email || 'n/d' }}</td>
+          <td>{{ company.subscription?.name || company.subscription?.planCode || 'n/d' }}</td>
+          <td>{{ company.portalSlug }}</td>
+          <td>{{ company.status }}</td>
+          <td>{{ company.portalStatus }}</td>
+          <td>{{ company.createdAt | date: 'dd/MM/yyyy HH:mm' }}</td>
+          <td>
+            <a
+              class="admin-companies-page__link"
+              [href]="buildPortalLoginPath(company.portalSlug)"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Login
+            </a>
+          </td>
+          <td>
+            <p-button
+              type="button"
+              label="Gestisci"
+              icon="pi pi-cog"
+              severity="secondary"
+              [outlined]="true"
+              (onClick)="openCompanyManagement(company)"
+            />
+          </td>
+        </tr>
+      </ng-template>
+    </p-table>
+  </p-card>
+
+  <p-dialog
+    [visible]="wizardVisible()"
+    (visibleChange)="wizardVisible.set($event)"
+    [modal]="true"
+    [draggable]="false"
+    [resizable]="false"
+    [closeOnEscape]="!creatingCompany()"
+    [closable]="!creatingCompany()"
+    [style]="{ width: 'min(980px, 95vw)' }"
+    (onHide)="onWizardHide()"
+  >
+    <ng-template pTemplate="header">
+      <div class="admin-companies-page__wizard-title">Nuova azienda</div>
+    </ng-template>
+
+    <form class="admin-companies-page__wizard" [formGroup]="createCompanyForm" (ngSubmit)="submitCreateCompany()">
+      <ol class="admin-companies-page__wizard-steps">
+        <li
+          *ngFor="let step of wizardSteps; let stepIndex = index"
+          [class.is-active]="isStepActive(stepIndex)"
+          [class.is-completed]="isStepCompleted(stepIndex)"
+        >
+          <div class="admin-companies-page__wizard-step-index">{{ stepIndex + 1 }}</div>
+          <div>
+            <div class="admin-companies-page__wizard-step-title">{{ step.title }}</div>
+            <div class="admin-companies-page__wizard-step-description">{{ step.description }}</div>
+          </div>
+        </li>
+      </ol>
+
+      <div class="admin-companies-page__wizard-body" [ngSwitch]="wizardStep()">
+        <ng-container *ngSwitchCase="0">
+          <div class="admin-companies-page__form-grid">
+            <div class="admin-companies-page__field">
+              <label for="companyName">Nome azienda</label>
+              <input id="companyName" pInputText formControlName="companyName" />
+            </div>
+
+            <div class="admin-companies-page__field">
+              <label for="licensePlanCode">Piano licenza</label>
+              <select id="licensePlanCode" formControlName="licensePlanCode">
+                <option value="" disabled>Seleziona piano</option>
+                <option *ngFor="let plan of plans()" [value]="plan.code">
+                  {{ plan.name }} · {{ formatPlanPrice(plan) }}
+                </option>
+              </select>
+            </div>
+
+            <div class="admin-companies-page__field">
+              <label for="companyStatus">Stato azienda</label>
+              <select id="companyStatus" formControlName="companyStatus">
+                <option value="active">Attiva</option>
+                <option value="suspended">Sospesa</option>
+              </select>
+            </div>
+
+            <div class="admin-companies-page__field">
+              <label for="portalStatus">Stato portale</label>
+              <select id="portalStatus" formControlName="portalStatus">
+                <option value="active">Attivo</option>
+                <option value="disabled">Disabilitato</option>
+              </select>
+            </div>
+
+            <div class="admin-companies-page__field">
+              <label for="companySlug">Company slug (opzionale)</label>
+              <input id="companySlug" pInputText formControlName="companySlug" />
+            </div>
+
+            <div class="admin-companies-page__field">
+              <label for="portalSlug">Portal slug (opzionale)</label>
+              <input id="portalSlug" pInputText formControlName="portalSlug" />
+            </div>
+          </div>
+
+          <div class="admin-companies-page__subsection" formGroupName="branding">
+            <h3>Branding base (opzionale)</h3>
+
+            <div class="admin-companies-page__form-grid">
+              <div class="admin-companies-page__field">
+                <label for="appName">Nome app</label>
+                <input id="appName" pInputText formControlName="appName" />
+              </div>
+
+              <div class="admin-companies-page__field">
+                <label for="supportEmail">Support email</label>
+                <input id="supportEmail" pInputText type="email" formControlName="supportEmail" />
+              </div>
+
+              <div class="admin-companies-page__field">
+                <label for="primaryColor">Primary color (hex)</label>
+                <input id="primaryColor" pInputText formControlName="primaryColor" />
+              </div>
+
+              <div class="admin-companies-page__field">
+                <label for="secondaryColor">Secondary color (hex)</label>
+                <input id="secondaryColor" pInputText formControlName="secondaryColor" />
+              </div>
+            </div>
+          </div>
+        </ng-container>
+
+        <ng-container *ngSwitchCase="1">
+          <div class="admin-companies-page__step-header">
+            <div>
+              <h3>Gruppi aziendali</h3>
+              <p>Definisci i gruppi iniziali che userai per assegnare i membri.</p>
+            </div>
+            <p-button
+              type="button"
+              label="Aggiungi gruppo"
+              icon="pi pi-plus"
+              severity="secondary"
+              [outlined]="true"
+              (onClick)="addGroup()"
+            />
+          </div>
+
+          <div formArrayName="groups" class="admin-companies-page__dynamic-list">
+            <div
+              class="admin-companies-page__dynamic-item"
+              *ngFor="let groupControl of groupsArray.controls; let groupIndex = index"
+              [formGroupName]="groupIndex"
+            >
+              <div class="admin-companies-page__form-grid">
+                <div class="admin-companies-page__field">
+                  <label [for]="'groupName' + groupIndex">Nome gruppo</label>
+                  <input [id]="'groupName' + groupIndex" pInputText formControlName="name" />
+                </div>
+
+                <div class="admin-companies-page__field">
+                  <label [for]="'groupDescription' + groupIndex">Descrizione (opzionale)</label>
+                  <input [id]="'groupDescription' + groupIndex" pInputText formControlName="description" />
+                </div>
+              </div>
+
+              <p-button
+                type="button"
+                icon="pi pi-trash"
+                severity="danger"
+                [text]="true"
+                [disabled]="groupsArray.length <= 1"
+                (onClick)="removeGroup(groupIndex)"
+              />
+            </div>
+          </div>
+        </ng-container>
+
+        <ng-container *ngSwitchCase="2">
+          <div class="admin-companies-page__step-header">
+            <div>
+              <h3>Admin principale</h3>
+              <p>Questo utente viene creato subito come owner dell'azienda.</p>
+            </div>
+          </div>
+
+          <div class="admin-companies-page__form-grid">
+            <div class="admin-companies-page__field">
+              <label for="ownerFirstName">Nome</label>
+              <input id="ownerFirstName" pInputText formControlName="ownerFirstName" />
+            </div>
+
+            <div class="admin-companies-page__field">
+              <label for="ownerLastName">Cognome</label>
+              <input id="ownerLastName" pInputText formControlName="ownerLastName" />
+            </div>
+
+            <div class="admin-companies-page__field">
+              <label for="ownerEmail">Email</label>
+              <input id="ownerEmail" pInputText type="email" formControlName="ownerEmail" />
+            </div>
+
+            <div class="admin-companies-page__field">
+              <label for="ownerPassword">Password</label>
+              <p-password
+                inputId="ownerPassword"
+                formControlName="ownerPassword"
+                [feedback]="false"
+                [toggleMask]="true"
+                inputStyleClass="w-full"
+              />
+            </div>
+          </div>
+        </ng-container>
+
+        <ng-container *ngSwitchCase="3">
+          <div class="admin-companies-page__step-header">
+            <div>
+              <h3>Membri iniziali</h3>
+              <p>Puoi definire i membri da associare ai gruppi creati negli step precedenti.</p>
+            </div>
+            <p-button
+              type="button"
+              label="Aggiungi membro"
+              icon="pi pi-user-plus"
+              severity="secondary"
+              [outlined]="true"
+              (onClick)="addMember()"
+            />
+          </div>
+
+          <div formArrayName="members" class="admin-companies-page__dynamic-list">
+            <div
+              class="admin-companies-page__dynamic-item"
+              *ngFor="let memberControl of membersArray.controls; let memberIndex = index"
+              [formGroupName]="memberIndex"
+            >
+              <div class="admin-companies-page__form-grid admin-companies-page__form-grid--three">
+                <div class="admin-companies-page__field">
+                  <label [for]="'memberFirstName' + memberIndex">Nome</label>
+                  <input [id]="'memberFirstName' + memberIndex" pInputText formControlName="firstName" />
+                </div>
+
+                <div class="admin-companies-page__field">
+                  <label [for]="'memberLastName' + memberIndex">Cognome</label>
+                  <input [id]="'memberLastName' + memberIndex" pInputText formControlName="lastName" />
+                </div>
+
+                <div class="admin-companies-page__field">
+                  <label [for]="'memberEmail' + memberIndex">Email</label>
+                  <input [id]="'memberEmail' + memberIndex" pInputText type="email" formControlName="email" />
+                </div>
+
+                <div class="admin-companies-page__field">
+                  <label [for]="'memberRole' + memberIndex">Ruolo</label>
+                  <select [id]="'memberRole' + memberIndex" formControlName="role">
+                    <option value="member">Member</option>
+                    <option value="manager">Manager</option>
+                  </select>
+                </div>
+
+                <div class="admin-companies-page__field">
+                  <label [for]="'memberGroup' + memberIndex">Gruppo</label>
+                  <select [id]="'memberGroup' + memberIndex" formControlName="groupName">
+                    <option value="">Nessun gruppo</option>
+                    <option *ngFor="let groupName of getGroupNames()" [value]="groupName">
+                      {{ groupName }}
+                    </option>
+                  </select>
+                </div>
+              </div>
+
+              <p-button
+                type="button"
+                icon="pi pi-trash"
+                severity="danger"
+                [text]="true"
+                [disabled]="membersArray.length <= 1"
+                (onClick)="removeMember(memberIndex)"
+              />
+            </div>
+          </div>
+        </ng-container>
+      </div>
+
+      <div *ngIf="wizardErrorMessage()" class="admin-companies-page__error">
+        {{ wizardErrorMessage() }}
+      </div>
+
+      <div *ngIf="createErrorMessage()" class="admin-companies-page__error">
+        {{ createErrorMessage() }}
+      </div>
+
+      <div class="admin-companies-page__actions admin-companies-page__wizard-actions">
+        <p-button
+          type="button"
+          label="Annulla"
+          severity="secondary"
+          [outlined]="true"
+          [disabled]="creatingCompany()"
+          (onClick)="closeCreateCompanyWizard()"
+        />
+
+        <p-button
+          *ngIf="wizardStep() > 0"
+          type="button"
+          label="Indietro"
+          icon="pi pi-arrow-left"
+          severity="secondary"
+          [outlined]="true"
+          [disabled]="creatingCompany()"
+          (onClick)="previousWizardStep()"
+        />
+
+        <p-button
+          *ngIf="wizardStep() < 3"
+          type="button"
+          label="Avanti"
+          icon="pi pi-arrow-right"
+          iconPos="right"
+          [disabled]="creatingCompany()"
+          (onClick)="nextWizardStep()"
+        />
+
+        <p-button
+          *ngIf="wizardStep() === 3"
+          type="submit"
+          label="Crea azienda"
+          icon="pi pi-check"
+          [loading]="creatingCompany()"
+        />
+      </div>
+    </form>
+  </p-dialog>
+
+  <p-dialog
+    [visible]="companyManagementVisible()"
+    (visibleChange)="companyManagementVisible.set($event)"
+    [modal]="true"
+    [draggable]="false"
+    [resizable]="false"
+    [closeOnEscape]="!managementLoading() && !managementSaving()"
+    [closable]="!managementLoading() && !managementSaving()"
+    [style]="{ width: 'min(1120px, 96vw)' }"
+    (onHide)="onCompanyManagementHide()"
+  >
+    <ng-template pTemplate="header">
+      <div class="admin-companies-page__wizard-title">
+        Gestione Super Admin · {{ selectedManagementCompanyName() }}
+      </div>
+    </ng-template>
+
+    <section class="admin-companies-page__management">
+      <form
+        class="admin-companies-page__management-form"
+        [formGroup]="companyConfigurationForm"
+        (ngSubmit)="submitCompanyConfiguration()"
+      >
+        <h3>Configurazione azienda e portale</h3>
+
+        <div class="admin-companies-page__form-grid admin-companies-page__management-grid">
+          <div class="admin-companies-page__field">
+            <label for="cfgCompanyName">Nome azienda</label>
+            <input id="cfgCompanyName" pInputText formControlName="companyName" />
+          </div>
+
+          <div class="admin-companies-page__field">
+            <label for="cfgCompanySlug">Company slug</label>
+            <input id="cfgCompanySlug" pInputText formControlName="companySlug" />
+          </div>
+
+          <div class="admin-companies-page__field">
+            <label for="cfgCompanyStatus">Stato azienda</label>
+            <select id="cfgCompanyStatus" formControlName="companyStatus">
+              <option value="active">Attiva</option>
+              <option value="suspended">Sospesa</option>
+            </select>
+          </div>
+
+          <div class="admin-companies-page__field">
+            <label for="cfgPortalSlug">Portal slug</label>
+            <input id="cfgPortalSlug" pInputText formControlName="portalSlug" />
+          </div>
+
+          <div class="admin-companies-page__field">
+            <label for="cfgPortalStatus">Stato portale</label>
+            <select id="cfgPortalStatus" formControlName="portalStatus">
+              <option value="active">Attivo</option>
+              <option value="disabled">Disabilitato</option>
+            </select>
+          </div>
+
+          <div class="admin-companies-page__field">
+            <label for="cfgAppName">Nome app</label>
+            <input id="cfgAppName" pInputText formControlName="appName" />
+          </div>
+
+          <div class="admin-companies-page__field">
+            <label for="cfgPrimaryColor">Primary color</label>
+            <input id="cfgPrimaryColor" pInputText formControlName="primaryColor" />
+          </div>
+
+          <div class="admin-companies-page__field">
+            <label for="cfgSecondaryColor">Secondary color</label>
+            <input id="cfgSecondaryColor" pInputText formControlName="secondaryColor" />
+          </div>
+
+          <div class="admin-companies-page__field">
+            <label for="cfgSupportEmail">Support email</label>
+            <input id="cfgSupportEmail" pInputText type="email" formControlName="supportEmail" />
+          </div>
+        </div>
+
+        <div *ngIf="managementErrorMessage()" class="admin-companies-page__error">
+          {{ managementErrorMessage() }}
+        </div>
+
+        <div *ngIf="managementSuccessMessage()" class="admin-companies-page__success">
+          {{ managementSuccessMessage() }}
+        </div>
+
+        <div class="admin-companies-page__actions admin-companies-page__wizard-actions">
+          <p-button
+            type="button"
+            label="Chiudi"
+            severity="secondary"
+            [outlined]="true"
+            [disabled]="managementLoading() || managementSaving()"
+            (onClick)="closeCompanyManagement()"
+          />
+
+          <p-button
+            type="submit"
+            label="Salva configurazione"
+            icon="pi pi-save"
+            [loading]="managementSaving()"
+            [disabled]="managementLoading()"
+          />
+        </div>
+      </form>
+
+      <div class="admin-companies-page__management-grid-cards">
+        <p-card styleClass="rounded-2xl shadow-sm brand-card">
+          <ng-template pTemplate="header">
+            <div class="admin-companies-page__card-header">
+              Gruppi azienda ({{ managementGroups().length }})
+            </div>
+          </ng-template>
+
+          <p-table [value]="managementGroups()" [loading]="managementLoading()" responsiveLayout="scroll">
+            <ng-template pTemplate="header">
+              <tr>
+                <th>Nome</th>
+                <th>Descrizione</th>
+                <th>Membri</th>
+                <th></th>
+              </tr>
+            </ng-template>
+
+            <ng-template pTemplate="body" let-group>
+              <tr>
+                <td>{{ group.name }}</td>
+                <td>{{ group.description || '-' }}</td>
+                <td>{{ group.membersCount ?? '-' }}</td>
+                <td>
+                  <p-button
+                    type="button"
+                    icon="pi pi-trash"
+                    severity="danger"
+                    [text]="true"
+                    [loading]="isDeletingManagedGroup(group.id)"
+                    [disabled]="!!deletingGroupId() || managementLoading() || managementSaving()"
+                    (onClick)="deleteManagedGroup(group)"
+                  />
+                </td>
+              </tr>
+            </ng-template>
+          </p-table>
+        </p-card>
+
+        <p-card styleClass="rounded-2xl shadow-sm brand-card">
+          <ng-template pTemplate="header">
+            <div class="admin-companies-page__card-header">
+              Membri azienda ({{ managementMembers().length }})
+            </div>
+          </ng-template>
+
+          <p-table [value]="managementMembers()" [loading]="managementLoading()" responsiveLayout="scroll">
+            <ng-template pTemplate="header">
+              <tr>
+                <th>Nome</th>
+                <th>Email</th>
+                <th>Ruolo</th>
+                <th>Gruppi</th>
+                <th>Stato</th>
+                <th></th>
+              </tr>
+            </ng-template>
+
+            <ng-template pTemplate="body" let-member>
+              <tr>
+                <td>{{ member.firstName }} {{ member.lastName }}</td>
+                <td>{{ member.email }}</td>
+                <td>{{ member.role }}</td>
+                <td>{{ formatManagedMemberGroups(member) }}</td>
+                <td>{{ member.status }}</td>
+                <td>
+                  <p-button
+                    type="button"
+                    icon="pi pi-trash"
+                    severity="danger"
+                    [text]="true"
+                    [loading]="isDeletingManagedMember(member.id)"
+                    [disabled]="!!deletingMemberId() || managementLoading() || managementSaving()"
+                    (onClick)="deleteManagedMember(member)"
+                  />
+                </td>
+              </tr>
+            </ng-template>
+          </p-table>
+        </p-card>
+      </div>
+    </section>
+  </p-dialog>
+</section>
